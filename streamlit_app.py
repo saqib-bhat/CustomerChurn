@@ -1,5 +1,7 @@
 import streamlit as st
 import requests
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
 st.set_page_config(
     page_title="Customer Churn Prediction",
@@ -9,6 +11,24 @@ st.set_page_config(
 API_BASE_URL = "https://customerchurn-ui.onrender.com"
 API_URL = f"{API_BASE_URL}/predict"
 HEALTH_URL = f"{API_BASE_URL}/health"
+
+# Render answers 429 while a sleeping free backend wakes up. Wait and try again.
+# Only 429 is retried: that request never reached the backend, so nothing runs twice.
+api = requests.Session()
+api.mount(
+    "https://",
+    HTTPAdapter(
+        max_retries=Retry(
+            total=4,
+            connect=0,
+            read=0,
+            status_forcelist=[429],
+            allowed_methods=None,
+            backoff_factor=5,
+            raise_on_status=False,
+        )
+    ),
+)
 
 st.title("📉 Customer Churn Prediction System")
 st.markdown(
@@ -29,7 +49,8 @@ st.sidebar.markdown("""
 
 # Backend health check
 try:
-    health_response = requests.get(HEALTH_URL, timeout=20)
+    with st.spinner("Waking up the backend, this can take about a minute..."):
+        health_response = api.get(HEALTH_URL, timeout=90)
 
     if health_response.status_code == 200:
         st.sidebar.success("Backend API: Connected")
@@ -123,7 +144,7 @@ if submitted:
 
     try:
         with st.spinner("Getting prediction from model..."):
-            response = requests.post(API_URL, json=payload, timeout=60)
+            response = api.post(API_URL, json=payload, timeout=90)
 
         if response.status_code == 200:
             result = response.json()
